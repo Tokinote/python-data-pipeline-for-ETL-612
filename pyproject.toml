@@ -3,26 +3,25 @@ requires = ["setuptools>=61.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "etl-pipeline"
+name = "etl_pipeline"
 version = "0.1.0"
-description = "A medium python data pipeline for ETL-612"
-readme = "README.md"
+description = "A medium python data pipeline for ETL project"
+authors = [{name = "ETL Team"}]
 requires-python = ">=3.9"
 dependencies = [
-    "pydantic>=2.0.0",
-    "pydantic-settings>=2.0.0",
+    "pandas>=2.0.0",
+    "requests>=2.31.0",
     "python-dotenv>=1.0.0"
 ]
 
 [tool.black]
 line-length = 88
-target-version = ["py39"]
-include = "\\.pyi?$"
+target-version = ['py39']
 
 [tool.isort]
 profile = "black"
 line_length = 88
 
 [tool.pytest.ini_options]
-minversion = "7.0"
 testpaths = ["tests"]
+python_files = "test_*.py"

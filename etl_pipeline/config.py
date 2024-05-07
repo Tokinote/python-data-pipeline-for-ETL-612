@@ -1,34 +1,26 @@
-from pydantic_settings import BaseSettings, SettingsConfigDict
+import os
+from dotenv import load_dotenv
 
+# Load environment variables from .env file if it exists
+load_dotenv()
 
-class PipelineConfig(BaseSettings):
-    """Configuration for the ETL-612 pipeline."""
+class Config:
+    """Base configuration class for ETL-612 pipeline."""
+    
+    # Database settings
+    DB_HOST = os.getenv("DB_HOST", "localhost")
+    DB_PORT = int(os.getenv("DB_PORT", "5432"))
+    DB_USER = os.getenv("DB_USER", "postgres")
+    DB_PASSWORD = os.getenv("DB_PASSWORD", "")
+    DB_NAME = os.getenv("DB_NAME", "etl_db")
+    
+    # API settings
+    API_BASE_URL = os.getenv("API_BASE_URL", "https://api.example.com/v1")
+    API_KEY = os.getenv("API_KEY", "")
+    
+    # Pipeline settings
+    BATCH_SIZE = int(os.getenv("BATCH_SIZE", "1000"))
+    LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
+    OUTPUT_DIR = os.getenv("OUTPUT_DIR", "./data/output")
 
-    environment: str = "development"
-    debug: bool = False
-
-    # Database / Data Source configs
-    db_host: str = "localhost"
-    db_port: int = 5432
-    db_user: str = "postgres"
-    db_password: str = ""
-    db_name: str = "etl_db"
-
-    # Pipeline specific configs
-    batch_size: int = 1000
-    max_retries: int = 3
-
-    model_config = SettingsConfigDict(
-        env_file=".env",
-        env_file_encoding="utf-8",
-        env_prefix="ETL_"
-    )
-
-
-def get_config() -> PipelineConfig:
-    """Returns the loaded pipeline configuration."""
-    return PipelineConfig()
-
-
-# Global config instance
-settings = get_config()
+config = Config()
