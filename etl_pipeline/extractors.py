@@ -1,57 +1,66 @@
 import csv
 import json
-import logging
-from typing import List, Dict, Any, Union
+from abc import ABC, abstractmethod
+from typing import Any, Dict, Iterator
 from pathlib import Path
+
 from etl_pipeline.exceptions import DataExtractionError
+from etl_pipeline.utils.logger import get_logger
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
-class BaseExtractor:
+class BaseExtractor(ABC):
     """Base class for all data extractors."""
-    def extract(self) -> List[Dict[str, Any]]:
-        raise NotImplementedError("Extractors must implement the extract method.")
+    
+    def __init__(self, source: str):
+        self.source = source
+        
+    @abstractmethod
+    def extract(self) -> Iterator[Dict[str, Any]]:
+        """Extract data from the source and yield records."""
+        pass
 
 class CSVExtractor(BaseExtractor):
-    """Extracts data from a CSV file into a list of dictionaries."""
-    def __init__(self, file_path: Union[str, Path]):
-        self.file_path = Path(file_path)
-
-    def extract(self) -> List[Dict[str, Any]]:
-        logger.info(f"Starting CSV extraction from {self.file_path}")
-        if not self.file_path.exists():
-            raise DataExtractionError(f"CSV file not found: {self.file_path}")
+    """Extracts records from a CSV file."""
+    
+    def __init__(self, source: str, delimiter: str = ','):
+        super().__init__(source)
+        self.delimiter = delimiter
         
+    def extract(self) -> Iterator[Dict[str, Any]]:
+        logger.info(f"Starting CSV extraction from {self.source}")
         try:
-            with open(self.file_path, mode='r', encoding='utf-8') as f:
-                reader = csv.DictReader(f)
-                data = [row for row in reader]
-            logger.info(f"Successfully extracted {len(data)} rows from {self.file_path}")
-            return data
+            with open(self.source, mode='r', encoding='utf-8') as f:
+                reader = csv.DictReader(f, delimiter=self.delimiter)
+                for row in reader:
+                    yield row
+            logger.info(f"CSV extraction completed for {self.source}")
+        except FileNotFoundError as e:
+            logger.error(f"File not found: {self.source}")
+            raise DataExtractionError(f"Source file missing: {self.source}") from e
         except Exception as e:
-            logger.error(f"Error extracting CSV from {self.file_path}: {e}")
-            raise DataExtractionError(f"Failed to extract CSV: {e}")
+            logger.error(f"Failed to extract from CSV: {self.source}")
+            raise DataExtractionError(f"Error reading CSV {self.source}: {str(e)}") from e
 
 class JSONExtractor(BaseExtractor):
-    """Extracts data from a JSON file into a list of dictionaries."""
-    def __init__(self, file_path: Union[str, Path]):
-        self.file_path = Path(file_path)
-
-    def extract(self) -> List[Dict[str, Any]]:
-        logger.info(f"Starting JSON extraction from {self.file_path}")
-        if not self.file_path.exists():
-            raise DataExtractionError(f"JSON file not found: {self.file_path}")
-        
+    """Extracts records from a JSON file (expects a list of dicts)."""
+    
+    def extract(self) -> Iterator[Dict[str, Any]]:
+        logger.info(f"Starting JSON extraction from {self.source}")
         try:
-            with open(self.file_path, mode='r', encoding='utf-8') as f:
+            with open(self.source, mode='r', encoding='utf-8') as f:
                 data = json.load(f)
-                if isinstance(data, dict):
-                    data = [data]
-            logger.info(f"Successfully extracted {len(data)} records from {self.file_path}")
-            return data
+                if not isinstance(data, list):
+                    raise DataExtractionError("JSON source must contain a list of records.")
+                for row in data:
+                    yield row
+            logger.info(f"JSON extraction completed for {self.source}")
+        except FileNotFoundError as e:
+            logger.error(f"File not found: {self.source}")
+            raise DataExtractionError(f"Source file missing: {self.source}") from e
         except json.JSONDecodeError as e:
-            logger.error(f"Invalid JSON in {self.file_path}: {e}")
-            raise DataExtractionError(f"Failed to decode JSON: {e}")
+            logger.error(f"Invalid JSON in file: {self.source}")
+            raise DataExtractionError(f"Failed to parse JSON {self.source}: {str(e)}") from e
         except Exception as e:
-            logger.error(f"Error extracting JSON from {self.file_path}: {e}")
-            raise DataExtractionError(f"Failed to extract JSON: {e}")
+            logger.error(f"Failed to extract from JSON: {self.source}")
+            raise DataExtractionError(f"Error reading JSON {self.source}: {str(e)}") from e
