@@ -8,13 +8,13 @@ class ConfigurationError(ETLError):
     pass
 
 
-class ExtractionError(ETLError):
-    """Raised when data extraction fails."""
+class ValidationError(ETLError):
+    """Raised when data validation fails."""
     pass
 
 
-class ValidationError(ETLError):
-    """Raised when data validation fails."""
+class ExtractionError(ETLError):
+    """Raised when data extraction fails."""
     pass
 
 
