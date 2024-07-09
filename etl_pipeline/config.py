@@ -1,29 +1,38 @@
 import os
-from pathlib import Path
-from dotenv import load_dotenv
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
-# Load environment variables from a .env file if it exists
-env_path = Path('.') / '.env'
-load_dotenv(dotenv_path=env_path)
 
-class Settings:
-    """Application configuration settings."""
+class PipelineSettings(BaseSettings):
+    """Core configuration settings for the ETL-612 pipeline."""
+    
+    project_name: str = "ETL-612 Pipeline"
+    environment: str = "development"
+    log_level: str = "INFO"
     
     # Database Configuration
-    DB_HOST = os.getenv("ETL_DB_HOST", "localhost")
-    DB_PORT = int(os.getenv("ETL_DB_PORT", "5432"))
-    DB_USER = os.getenv("ETL_DB_USER", "postgres")
-    DB_PASSWORD = os.getenv("ETL_DB_PASSWORD", "")
-    DB_NAME = os.getenv("ETL_DB_NAME", "etl_pipeline")
+    db_host: str = "localhost"
+    db_port: int = 5432
+    db_user: str = "postgres"
+    db_password: str = ""
+    db_name: str = "etl_db"
     
-    # API Configuration
-    API_BASE_URL = os.getenv("ETL_API_BASE_URL", "https://api.example.com/v1")
-    API_KEY = os.getenv("ETL_API_KEY", "")
-    API_TIMEOUT = int(os.getenv("ETL_API_TIMEOUT", "30"))
+    # Data Paths
+    input_dir: str = "./data/input"
+    output_dir: str = "./data/output"
+    archive_dir: str = "./data/archive"
     
-    # Pipeline Configuration
-    BATCH_SIZE = int(os.getenv("ETL_BATCH_SIZE", "1000"))
-    LOG_LEVEL = os.getenv("ETL_LOG_LEVEL", "INFO")
-    OUTPUT_DIR = os.getenv("ETL_OUTPUT_DIR", "./output")
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        case_sensitive=False,
+        extra="ignore"
+    )
+    
+    @property
+    def database_url(self) -> str:
+        """Construct the database URL from components."""
+        return f"postgresql://{self.db_user}:{self.db_password}@{self.db_host}:{self.db_port}/{self.db_name}"
 
-settings = Settings()
+
+# Global settings instance
+settings = PipelineSettings()
