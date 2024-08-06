@@ -1,38 +1,32 @@
-import os
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-class PipelineSettings(BaseSettings):
-    """Core configuration settings for the ETL-612 pipeline."""
-    
-    project_name: str = "ETL-612 Pipeline"
-    environment: str = "development"
-    log_level: str = "INFO"
-    
-    # Database Configuration
-    db_host: str = "localhost"
-    db_port: int = 5432
-    db_user: str = "postgres"
-    db_password: str = ""
-    db_name: str = "etl_db"
-    
-    # Data Paths
-    input_dir: str = "./data/input"
-    output_dir: str = "./data/output"
-    archive_dir: str = "./data/archive"
-    
+class DatabaseConfig(BaseSettings):
+    host: str = "localhost"
+    port: int = 5432
+    username: str = "postgres"
+    password: str = ""
+    name: str = "etl_db"
+
     model_config = SettingsConfigDict(
-        env_file=".env",
-        env_file_encoding="utf-8",
-        case_sensitive=False,
+        env_prefix="db_", 
+        env_file=".env", 
         extra="ignore"
     )
-    
-    @property
-    def database_url(self) -> str:
-        """Construct the database URL from components."""
-        return f"postgresql://{self.db_user}:{self.db_password}@{self.db_host}:{self.db_port}/{self.db_name}"
 
 
-# Global settings instance
-settings = PipelineSettings()
+class AppConfig(BaseSettings):
+    environment: str = "development"
+    log_level: str = "INFO"
+    batch_size: int = 1000
+
+    db: DatabaseConfig = DatabaseConfig()
+
+    model_config = SettingsConfigDict(
+        env_file=".env", 
+        extra="ignore"
+    )
+
+
+# Global configuration instance
+settings = AppConfig()
