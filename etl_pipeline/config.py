@@ -1,34 +1,33 @@
+import os
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import BaseModel
 
+class DatabaseConfig(BaseModel):
+    host: str = "localhost"
+    port: int = 5432
+    user: str = "postgres"
+    password: str = "postgres"
+    db_name: str = "etl_db"
 
-class Settings(BaseSettings):
-    """Application configuration loaded from environment variables."""
-    
+class APIConfig(BaseModel):
+    base_url: str = "https://api.example.com/v1"
+    api_key: str = ""
+    timeout: int = 30
+    retry_attempts: int = 3
+
+class AppSettings(BaseSettings):
     environment: str = "development"
     log_level: str = "INFO"
-    
-    # Database Configuration
-    db_host: str = "localhost"
-    db_port: int = 5432
-    db_user: str = "postgres"
-    db_password: str = ""
-    db_name: str = "etl_db"
-    
-    # API Configuration
-    api_key: str = ""
-    api_base_url: str = "https://api.example.com/v1"
-    api_timeout: int = 30
-    
-    # Pipeline Specifics
     batch_size: int = 1000
-    max_retries: int = 3
+    
+    db: DatabaseConfig = DatabaseConfig()
+    api: APIConfig = APIConfig()
 
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
-        extra="ignore",
-        env_prefix="ETL_"
+        env_nested_delimiter="__"
     )
 
-
-settings = Settings()
+# Global settings instance to be imported across the pipeline
+settings = AppSettings()

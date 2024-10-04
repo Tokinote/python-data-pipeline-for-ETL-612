@@ -3,23 +3,29 @@ requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "etl-612"
+name = "etl-612-pipeline"
 version = "0.1.0"
 description = "A medium python data pipeline for ETL project"
 readme = "README.md"
 requires-python = ">=3.9"
 dependencies = [
+    "requests>=2.31.0",
+    "pandas>=2.0.0",
+    "SQLAlchemy>=2.0.0",
+    "psycopg2-binary>=2.9.6",
     "pydantic>=2.4.0",
     "pydantic-settings>=2.0.0",
     "python-dotenv>=1.0.0",
-    "requests>=2.31.0",
-    "psycopg2-binary>=2.9.9",
+    "colorlog>=6.7.0"
 ]
 
-[project.optional-dependencies]
-dev = [
-    "pytest>=7.4.0",
-    "black>=23.7.0",
-    "flake8>=6.1.0",
-    "isort>=5.12.0"
+[tool.pytest.ini_options]
+minversion = "7.0"
+addopts = "-ra -q"
+testpaths = [
+    "tests",
 ]
+
+[tool.black]
+line-length = 88
+target-version = ['py39']
