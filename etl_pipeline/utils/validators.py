@@ -1,37 +1,30 @@
-from typing import Any, Dict, List
-from ..exceptions import ETLError
+import logging
+from typing import Dict, Any, Optional, List
 
+logger = logging.getLogger(__name__)
 
-class ValidationError(ETLError):
-    """Raised when data validation fails."""
-    pass
-
-
-def validate_schema(data: List[Dict[str, Any]], required_keys: set) -> bool:
+def validate_record(record: Optional[Dict[str, Any]], required_fields: Optional[List[str]] = None) -> bool:
     """
-    Validate that all dictionaries in the data list contain the required keys.
-    
-    Args:
-        data: A list of dictionaries representing the records.
-        required_keys: A set of keys that must be present in every record.
-        
-    Returns:
-        True if validation passes.
-        
-    Raises:
-        ValidationError: If any record is missing required keys.
+    Validates that a single data record contains all required fields and is not null.
     """
-    if not isinstance(data, list):
-        raise ValidationError("Data must be a list of dictionaries.")
+    if record is None:
+        logger.warning("Validation failed: record is None.")
+        return False
         
-    for index, record in enumerate(data):
-        if not isinstance(record, dict):
-            raise ValidationError(f"Record at index {index} is not a dictionary.")
+    if not isinstance(record, dict):
+        logger.warning(f"Validation failed: expected dict, got {type(record).__name__}.")
+        return False
+
+    if required_fields is None:
+        required_fields = []
+
+    for field in required_fields:
+        if field not in record:
+            logger.warning(f"Validation failed: missing required field '{field}'.")
+            return False
             
-        missing_keys = required_keys - set(record.keys())
-        if missing_keys:
-            raise ValidationError(
-                f"Record at index {index} is missing required keys: {missing_keys}"
-            )
-            
+        if record[field] is None:
+            logger.warning(f"Validation failed: required field '{field}' contains null value.")
+            return False
+
     return True

@@ -1,45 +1,40 @@
 import logging
 from contextlib import contextmanager
-from typing import Generator, Any, Optional
+from typing import Generator, Any
 
 logger = logging.getLogger(__name__)
 
-class DatabaseConnectionError(Exception):
-    """Custom exception for database connection issues."""
-    pass
+class DatabaseConnection:
+    def __init__(self, connection_url: str):
+        self.connection_url = connection_url
+        self._conn = None
 
-class DatabaseManager:
-    """
-    Manages database connections.
-    Refactored to provide robust connection handling and cleanup using context managers.
-    """
-    def __init__(self, connection_string: str):
-        self.connection_string = connection_string
-        self._engine: Optional[dict] = None
+    def connect(self) -> None:
+        if not self._conn:
+            logger.debug(f"Connecting to database: {self.connection_url}")
+            # Mocking actual DB driver connection
+            self._conn = {"status": "connected", "transaction_active": False}
 
-    def initialize(self) -> None:
-        """Initialize the connection pool or engine."""
-        logger.info(f"Initializing database engine for {self.connection_string}")
-        # Mock engine creation for the pipeline
-        self._engine = {"status": "connected", "dsn": self.connection_string}
+    def disconnect(self) -> None:
+        if self._conn:
+            logger.debug("Closing database connection.")
+            self._conn = None
 
     @contextmanager
-    def get_connection(self) -> Generator[Any, None, None]:
-        """Yields a database connection and ensures it is closed/released properly."""
-        if not self._engine:
-            self.initialize()
-        
-        logger.debug("Acquiring database connection.")
-        # Mock connection object
-        connection = {"session_id": id(self), "engine": self._engine}
-        
+    def session(self) -> Generator[Any, None, None]:
+        """
+        Provide a transactional scope around a series of operations.
+        """
+        self.connect()
+        self._conn["transaction_active"] = True
         try:
-            yield connection
-            logger.debug("Transaction successful, committing.")
+            yield self._conn
+            # Mock commit
+            self._conn["transaction_active"] = False
         except Exception as e:
-            logger.error(f"Database operation failed: {e}")
-            logger.debug("Rolling back transaction.")
-            raise DatabaseConnectionError(f"Database operation aborted: {e}") from e
+            logger.error(f"Database error during session, rolling back: {str(e)}")
+            # Mock rollback
+            self._conn["transaction_active"] = False
+            raise
         finally:
-            logger.debug("Releasing database connection back to pool.")
-            connection.clear()
+            self.disconnect()
