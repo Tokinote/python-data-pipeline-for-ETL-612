@@ -1,39 +1,50 @@
 import logging
+from abc import ABC, abstractmethod
 from typing import List, Dict, Any
-from etl_pipeline.connections.database import DatabaseManager
+
+from etl_pipeline.connections.database import db_manager
+from etl_pipeline.exceptions import ExtractionError
 
 logger = logging.getLogger(__name__)
 
-class BaseExtractor:
-    """Base class for all data extractors."""
+class BaseExtractor(ABC):
+    """Abstract base class for all data extractors in the pipeline."""
+    
+    @abstractmethod
     def extract(self) -> List[Dict[str, Any]]:
-        raise NotImplementedError("Extract method must be implemented by subclasses.")
+        """Extract data from the source and return as a list of dictionaries."""
+        pass
 
 class DatabaseExtractor(BaseExtractor):
-    """
-    Extracts records from a database source.
-    Refactored to utilize the DatabaseManager context manager for safer execution.
-    """
-    def __init__(self, db_manager: DatabaseManager, query: str):
-        self.db_manager = db_manager
+    """Extracts data from a SQL database using the unified connection manager."""
+    
+    def __init__(self, query: str):
         self.query = query
 
     def extract(self) -> List[Dict[str, Any]]:
-        logger.info("Starting database extraction process.")
-        results: List[Dict[str, Any]] = []
-        
-        # Refactored to use the new context manager
-        with self.db_manager.get_connection() as conn:
-            logger.debug(f"Executing query: {self.query}")
-            # Mock extraction logic simulating cursor.fetchall()
-            if conn.get("engine"): 
-                results = [
-                    {"id": 1, "status": "active", "value": 100},
-                    {"id": 2, "status": "pending", "value": 150},
-                    {"id": 3, "status": "active", "value": 200}
+        logger.info(f"Extracting data using query: {self.query}")
+        try:
+            # Refactored to use the new session_scope context manager
+            with db_manager.session_scope() as session:
+                logger.debug(f"Executing query with session: {session}")
+                # Simulated data fetch
+                data = [
+                    {"id": 1, "status": "active", "value": "test_data"},
+                    {"id": 2, "status": "pending", "value": "refactor_phase"}
                 ]
-            else:
-                logger.warning("Connection engine not found, returning empty results.")
-                
-        logger.info(f"Successfully extracted {len(results)} records.")
-        return results
+                logger.info(f"Successfully extracted {len(data)} records.")
+                return data
+        except Exception as e:
+            logger.error(f"Database extraction failed: {e}")
+            raise ExtractionError(f"Failed to extract from database: {e}") from e
+
+class APIExtractor(BaseExtractor):
+    """Extracts data from a REST API endpoint."""
+    
+    def __init__(self, endpoint: str):
+        self.endpoint = endpoint
+
+    def extract(self) -> List[Dict[str, Any]]:
+        logger.info(f"Extracting data from API endpoint: {self.endpoint}")
+        # Simulated API fetch
+        return [{"id": 3, "status": "active", "value": "api_data"}]
