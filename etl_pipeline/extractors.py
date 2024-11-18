@@ -1,50 +1,63 @@
-import logging
+import csv
+import json
 from abc import ABC, abstractmethod
-from typing import List, Dict, Any
+from typing import Iterator, Dict, Any
 
-from etl_pipeline.connections.database import db_manager
-from etl_pipeline.exceptions import ExtractionError
+from etl_pipeline.exceptions import ExtractorError
+from etl_pipeline.utils.logger import get_logger
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
+
 
 class BaseExtractor(ABC):
-    """Abstract base class for all data extractors in the pipeline."""
+    """Abstract base class for all data extractors."""
     
     @abstractmethod
-    def extract(self) -> List[Dict[str, Any]]:
-        """Extract data from the source and return as a list of dictionaries."""
+    def extract(self) -> Iterator[Dict[str, Any]]:
+        """Extracts data and yields it record by record."""
         pass
 
-class DatabaseExtractor(BaseExtractor):
-    """Extracts data from a SQL database using the unified connection manager."""
-    
-    def __init__(self, query: str):
-        self.query = query
 
-    def extract(self) -> List[Dict[str, Any]]:
-        logger.info(f"Extracting data using query: {self.query}")
+class CSVExtractor(BaseExtractor):
+    """Extracts data from a CSV file."""
+    
+    def __init__(self, file_path: str, delimiter: str = ','):
+        self.file_path = file_path
+        self.delimiter = delimiter
+
+    def extract(self) -> Iterator[Dict[str, Any]]:
+        logger.info(f"Starting CSV extraction from {self.file_path}")
         try:
-            # Refactored to use the new session_scope context manager
-            with db_manager.session_scope() as session:
-                logger.debug(f"Executing query with session: {session}")
-                # Simulated data fetch
-                data = [
-                    {"id": 1, "status": "active", "value": "test_data"},
-                    {"id": 2, "status": "pending", "value": "refactor_phase"}
-                ]
-                logger.info(f"Successfully extracted {len(data)} records.")
-                return data
+            with open(self.file_path, mode='r', encoding='utf-8') as f:
+                reader = csv.DictReader(f, delimiter=self.delimiter)
+                for row in reader:
+                    yield row
+        except FileNotFoundError as e:
+            logger.error(f"File not found: {self.file_path}")
+            raise ExtractorError(f"Failed to find file {self.file_path}") from e
         except Exception as e:
-            logger.error(f"Database extraction failed: {e}")
-            raise ExtractionError(f"Failed to extract from database: {e}") from e
+            logger.error(f"Error during CSV extraction: {str(e)}")
+            raise ExtractorError(f"Error extracting from CSV: {str(e)}") from e
 
-class APIExtractor(BaseExtractor):
-    """Extracts data from a REST API endpoint."""
+
+class JSONExtractor(BaseExtractor):
+    """Extracts data from a JSON file (array of objects)."""
     
-    def __init__(self, endpoint: str):
-        self.endpoint = endpoint
+    def __init__(self, file_path: str):
+        self.file_path = file_path
 
-    def extract(self) -> List[Dict[str, Any]]:
-        logger.info(f"Extracting data from API endpoint: {self.endpoint}")
-        # Simulated API fetch
-        return [{"id": 3, "status": "active", "value": "api_data"}]
+    def extract(self) -> Iterator[Dict[str, Any]]:
+        logger.info(f"Starting JSON extraction from {self.file_path}")
+        try:
+            with open(self.file_path, mode='r', encoding='utf-8') as f:
+                data = json.load(f)
+                if not isinstance(data, list):
+                    raise ExtractorError("JSON root must be an array of objects")
+                for item in data:
+                    yield item
+        except json.JSONDecodeError as e:
+            logger.error(f"Invalid JSON in {self.file_path}")
+            raise ExtractorError(f"Failed to parse JSON: {str(e)}") from e
+        except Exception as e:
+            logger.error(f"Error during JSON extraction: {str(e)}")
+            raise ExtractorError(f"Error extracting from JSON: {str(e)}") from e

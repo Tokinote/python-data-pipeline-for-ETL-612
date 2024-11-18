@@ -1,27 +1,28 @@
-class ETLBaseException(Exception):
-    """Base exception for the ETL pipeline."""
+class ETLError(Exception):
+    """Base exception for all ETL pipeline errors."""
     pass
 
-class ConfigurationError(ETLBaseException):
+
+class ConfigurationError(ETLError):
     """Raised when there is a configuration issue."""
     pass
 
-class ConnectionError(ETLBaseException):
-    """Raised when a connection to a source/target fails."""
+
+class ExtractorError(ETLError):
+    """Raised when an error occurs during data extraction."""
     pass
 
-class ExtractionError(ETLBaseException):
-    """Raised when data extraction fails."""
+
+class TransformerError(ETLError):
+    """Raised when an error occurs during data transformation."""
     pass
 
-class DataSourceNotFoundError(ExtractionError):
-    """Raised when the specified data source cannot be found."""
+
+class LoaderError(ETLError):
+    """Raised when an error occurs during data loading."""
     pass
 
-class TransformationError(ETLBaseException):
-    """Raised when data transformation fails."""
-    pass
 
-class LoadError(ETLBaseException):
-    """Raised when data loading fails."""
+class ValidationError(ETLError):
+    """Raised when data validation fails."""
     pass
