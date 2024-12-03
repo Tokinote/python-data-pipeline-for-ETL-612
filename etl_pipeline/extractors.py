@@ -1,63 +1,68 @@
-import csv
-import json
-from abc import ABC, abstractmethod
-from typing import Iterator, Dict, Any
+import abc
+from typing import Any, Dict, Iterator
 
-from etl_pipeline.exceptions import ExtractorError
 from etl_pipeline.utils.logger import get_logger
+from etl_pipeline.exceptions import ExtractionError
 
 logger = get_logger(__name__)
 
 
-class BaseExtractor(ABC):
+class BaseExtractor(abc.ABC):
     """Abstract base class for all data extractors."""
     
-    @abstractmethod
+    def __init__(self, config: Dict[str, Any]):
+        self.config = config
+        self._setup()
+
+    def _setup(self) -> None:
+        """Optional setup method for extractors."""
+        pass
+
+    @abc.abstractmethod
     def extract(self) -> Iterator[Dict[str, Any]]:
-        """Extracts data and yields it record by record."""
+        """Extract data and yield records."""
         pass
 
 
-class CSVExtractor(BaseExtractor):
-    """Extracts data from a CSV file."""
+class DatabaseExtractor(BaseExtractor):
+    """Extractor for relational databases."""
     
-    def __init__(self, file_path: str, delimiter: str = ','):
-        self.file_path = file_path
-        self.delimiter = delimiter
+    def __init__(self, config: Dict[str, Any], connection: Any):
+        super().__init__(config)
+        self.connection = connection
 
     def extract(self) -> Iterator[Dict[str, Any]]:
-        logger.info(f"Starting CSV extraction from {self.file_path}")
+        query = self.config.get("query")
+        if not query:
+            raise ExtractionError("No query provided for DatabaseExtractor")
+        
+        logger.info(f"Executing extraction query: {query}")
         try:
-            with open(self.file_path, mode='r', encoding='utf-8') as f:
-                reader = csv.DictReader(f, delimiter=self.delimiter)
-                for row in reader:
-                    yield row
-        except FileNotFoundError as e:
-            logger.error(f"File not found: {self.file_path}")
-            raise ExtractorError(f"Failed to find file {self.file_path}") from e
+            # Assumes the connection object provides an execute_yield method
+            yield from self.connection.execute_yield(query)
         except Exception as e:
-            logger.error(f"Error during CSV extraction: {str(e)}")
-            raise ExtractorError(f"Error extracting from CSV: {str(e)}") from e
+            logger.error(f"Failed to extract from database: {e}")
+            raise ExtractionError(f"Database extraction failed: {e}") from e
 
 
-class JSONExtractor(BaseExtractor):
-    """Extracts data from a JSON file (array of objects)."""
+class APIExtractor(BaseExtractor):
+    """Extractor for REST APIs."""
     
-    def __init__(self, file_path: str):
-        self.file_path = file_path
+    def __init__(self, config: Dict[str, Any], connection: Any):
+        super().__init__(config)
+        self.connection = connection
 
     def extract(self) -> Iterator[Dict[str, Any]]:
-        logger.info(f"Starting JSON extraction from {self.file_path}")
+        endpoint = self.config.get("endpoint")
+        if not endpoint:
+            raise ExtractionError("No endpoint provided for APIExtractor")
+        
+        logger.info(f"Fetching data from API endpoint: {endpoint}")
         try:
-            with open(self.file_path, mode='r', encoding='utf-8') as f:
-                data = json.load(f)
-                if not isinstance(data, list):
-                    raise ExtractorError("JSON root must be an array of objects")
-                for item in data:
-                    yield item
-        except json.JSONDecodeError as e:
-            logger.error(f"Invalid JSON in {self.file_path}")
-            raise ExtractorError(f"Failed to parse JSON: {str(e)}") from e
+            response = self.connection.get(endpoint)
+            data = response.get("data", [])
+            for record in data:
+                yield record
         except Exception as e:
-            logger.error(f"Error during JSON extraction: {str(e)}")
-            raise ExtractorError(f"Error extracting from JSON: {str(e)}") from e
+            logger.error(f"Failed to extract from API: {e}")
+            raise ExtractionError(f"API extraction failed: {e}") from e
