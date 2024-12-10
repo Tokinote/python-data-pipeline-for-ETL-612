@@ -1,8 +1,9 @@
 import abc
-from typing import Any, Dict, Iterator
+import csv
+from typing import Any, Dict, Generator, Optional
 
 from etl_pipeline.utils.logger import get_logger
-from etl_pipeline.exceptions import ExtractionError
+from etl_pipeline.connections.database import DatabaseConnection
 
 logger = get_logger(__name__)
 
@@ -10,59 +11,46 @@ logger = get_logger(__name__)
 class BaseExtractor(abc.ABC):
     """Abstract base class for all data extractors."""
     
-    def __init__(self, config: Dict[str, Any]):
-        self.config = config
-        self._setup()
-
-    def _setup(self) -> None:
-        """Optional setup method for extractors."""
-        pass
-
     @abc.abstractmethod
-    def extract(self) -> Iterator[Dict[str, Any]]:
-        """Extract data and yield records."""
+    def extract(self) -> Generator[Dict[str, Any], None, None]:
+        """Extract data and yield records as dictionaries."""
         pass
+
+
+class CSVExtractor(BaseExtractor):
+    """Extracts data from a CSV file."""
+    
+    def __init__(self, file_path: str, delimiter: str = ','):
+        self.file_path = file_path
+        self.delimiter = delimiter
+
+    def extract(self) -> Generator[Dict[str, Any], None, None]:
+        logger.info(f"Starting extraction from CSV: {self.file_path}")
+        try:
+            with open(self.file_path, mode='r', encoding='utf-8') as f:
+                reader = csv.DictReader(f, delimiter=self.delimiter)
+                for row_num, row in enumerate(reader, start=1):
+                    yield row
+            logger.info(f"Successfully extracted data from CSV: {self.file_path}")
+        except Exception as e:
+            logger.error(f"Failed to extract from CSV '{self.file_path}': {e}")
+            raise
 
 
 class DatabaseExtractor(BaseExtractor):
-    """Extractor for relational databases."""
+    """Extracts data using a SQL query from a database connection."""
     
-    def __init__(self, config: Dict[str, Any], connection: Any):
-        super().__init__(config)
+    def __init__(self, query: str, connection: DatabaseConnection):
+        self.query = query
         self.connection = connection
 
-    def extract(self) -> Iterator[Dict[str, Any]]:
-        query = self.config.get("query")
-        if not query:
-            raise ExtractionError("No query provided for DatabaseExtractor")
-        
-        logger.info(f"Executing extraction query: {query}")
+    def extract(self) -> Generator[Dict[str, Any], None, None]:
+        logger.info("Starting database extraction query.")
         try:
-            # Assumes the connection object provides an execute_yield method
-            yield from self.connection.execute_yield(query)
+            results = self.connection.execute_query(self.query)
+            for row in results:
+                yield dict(row)
+            logger.info("Successfully completed database extraction.")
         except Exception as e:
-            logger.error(f"Failed to extract from database: {e}")
-            raise ExtractionError(f"Database extraction failed: {e}") from e
-
-
-class APIExtractor(BaseExtractor):
-    """Extractor for REST APIs."""
-    
-    def __init__(self, config: Dict[str, Any], connection: Any):
-        super().__init__(config)
-        self.connection = connection
-
-    def extract(self) -> Iterator[Dict[str, Any]]:
-        endpoint = self.config.get("endpoint")
-        if not endpoint:
-            raise ExtractionError("No endpoint provided for APIExtractor")
-        
-        logger.info(f"Fetching data from API endpoint: {endpoint}")
-        try:
-            response = self.connection.get(endpoint)
-            data = response.get("data", [])
-            for record in data:
-                yield record
-        except Exception as e:
-            logger.error(f"Failed to extract from API: {e}")
-            raise ExtractionError(f"API extraction failed: {e}") from e
+            logger.error(f"Database extraction failed: {e}")
+            raise
