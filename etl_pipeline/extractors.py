@@ -1,56 +1,53 @@
-import abc
+import json
 import csv
-from typing import Any, Dict, Generator, Optional
-
+from io import StringIO
+from typing import List, Dict, Any
 from etl_pipeline.utils.logger import get_logger
-from etl_pipeline.connections.database import DatabaseConnection
+from etl_pipeline.exceptions import ExtractionError
+from etl_pipeline.connections.s3 import S3Connection
 
 logger = get_logger(__name__)
 
+class BaseExtractor:
+    """Base class for all data extractors."""
+    def extract(self) -> List[Dict[str, Any]]:
+        raise NotImplementedError("Subclasses must implement the extract method")
 
-class BaseExtractor(abc.ABC):
-    """Abstract base class for all data extractors."""
-    
-    @abc.abstractmethod
-    def extract(self) -> Generator[Dict[str, Any], None, None]:
-        """Extract data and yield records as dictionaries."""
-        pass
-
-
-class CSVExtractor(BaseExtractor):
-    """Extracts data from a CSV file."""
-    
-    def __init__(self, file_path: str, delimiter: str = ','):
-        self.file_path = file_path
-        self.delimiter = delimiter
-
-    def extract(self) -> Generator[Dict[str, Any], None, None]:
-        logger.info(f"Starting extraction from CSV: {self.file_path}")
+class S3Extractor(BaseExtractor):
+    """Extracts structured data from files stored in an S3 bucket."""
+    def __init__(self, s3_connection: S3Connection, prefix: str = "", file_type: str = "json"):
+        self.s3 = s3_connection
+        self.prefix = prefix
+        self.file_type = file_type.lower()
+        
+    def extract(self) -> List[Dict[str, Any]]:
+        logger.info(f"Starting extraction from S3 prefix: {self.prefix}")
         try:
-            with open(self.file_path, mode='r', encoding='utf-8') as f:
-                reader = csv.DictReader(f, delimiter=self.delimiter)
-                for row_num, row in enumerate(reader, start=1):
-                    yield row
-            logger.info(f"Successfully extracted data from CSV: {self.file_path}")
+            keys = self.s3.list_objects(prefix=self.prefix)
+            data = []
+            
+            for key in keys:
+                if not key.endswith(f".{self.file_type}"):
+                    continue
+                    
+                logger.debug(f"Extracting data from S3 object: {key}")
+                raw_data = self.s3.get_object(key)
+                parsed = self._parse_data(raw_data.decode('utf-8'))
+                data.extend(parsed)
+                
+            logger.info(f"Successfully extracted {len(data)} records from S3.")
+            return data
         except Exception as e:
-            logger.error(f"Failed to extract from CSV '{self.file_path}': {e}")
-            raise
+            logger.error(f"Extraction failed: {str(e)}")
+            raise ExtractionError(f"Failed to extract data from S3: {e}")
 
-
-class DatabaseExtractor(BaseExtractor):
-    """Extracts data using a SQL query from a database connection."""
-    
-    def __init__(self, query: str, connection: DatabaseConnection):
-        self.query = query
-        self.connection = connection
-
-    def extract(self) -> Generator[Dict[str, Any], None, None]:
-        logger.info("Starting database extraction query.")
-        try:
-            results = self.connection.execute_query(self.query)
-            for row in results:
-                yield dict(row)
-            logger.info("Successfully completed database extraction.")
-        except Exception as e:
-            logger.error(f"Database extraction failed: {e}")
-            raise
+    def _parse_data(self, content: str) -> List[Dict[str, Any]]:
+        """Parses raw string content based on the configured file type."""
+        if self.file_type == "json":
+            # Assuming JSON Lines format for batch processing
+            return [json.loads(line) for line in content.splitlines() if line.strip()]
+        elif self.file_type == "csv":
+            reader = csv.DictReader(StringIO(content))
+            return list(reader)
+        else:
+            raise ExtractionError(f"Unsupported file type: {self.file_type}. Supported types are 'json' and 'csv'.")

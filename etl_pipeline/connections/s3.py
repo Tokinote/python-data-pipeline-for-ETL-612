@@ -1,52 +1,39 @@
 import boto3
 from botocore.exceptions import ClientError
-from typing import Optional, Any, Dict
-
-from etl_pipeline.utils.logger import get_logger
 from etl_pipeline.exceptions import ConnectionError
+from etl_pipeline.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
 class S3Connection:
-    """Connection manager for AWS S3."""
-    
-    def __init__(self, region_name: str, aws_access_key_id: Optional[str] = None, aws_secret_access_key: Optional[str] = None):
-        self.region_name = region_name
-        self.aws_access_key_id = aws_access_key_id
-        self.aws_secret_access_key = aws_secret_access_key
-        self.client = None
-        self.resource = None
-        
-    def connect(self) -> None:
-        """Establish connection to S3."""
+    def __init__(self, bucket_name: str, region_name: str = "us-east-1", aws_access_key_id: str = None, aws_secret_access_key: str = None):
+        self.bucket_name = bucket_name
         try:
-            session_kwargs = {'region_name': self.region_name}
-            if self.aws_access_key_id and self.aws_secret_access_key:
-                session_kwargs['aws_access_key_id'] = self.aws_access_key_id
-                session_kwargs['aws_secret_access_key'] = self.aws_secret_access_key
-                
-            session = boto3.Session(**session_kwargs)
-            self.client = session.client('s3')
-            self.resource = session.resource('s3')
-            logger.info("Successfully established S3 connection")
+            self.client = boto3.client(
+                's3',
+                region_name=region_name,
+                aws_access_key_id=aws_access_key_id,
+                aws_secret_access_key=aws_secret_access_key
+            )
+            logger.info(f"Initialized S3 connection for bucket: {bucket_name}")
         except Exception as e:
-            logger.error(f"Failed to connect to S3: {str(e)}")
-            raise ConnectionError(f"S3 connection failed: {str(e)}")
-            
-    def get_client(self) -> Any:
-        """Return the S3 client, connecting if necessary."""
-        if not self.client:
-            self.connect()
-        return self.client
-        
-    def get_resource(self) -> Any:
-        """Return the S3 resource, connecting if necessary."""
-        if not self.resource:
-            self.connect()
-        return self.resource
+            logger.error(f"Failed to initialize S3 client: {e}")
+            raise ConnectionError(f"S3 client initialization failed: {e}")
 
-    def disconnect(self) -> None:
-        """Close S3 connection."""
-        self.client = None
-        self.resource = None
-        logger.info("S3 connection closed")
+    def list_objects(self, prefix: str = "") -> list:
+        """List objects in the S3 bucket with the given prefix."""
+        try:
+            response = self.client.list_objects_v2(Bucket=self.bucket_name, Prefix=prefix)
+            return [item['Key'] for item in response.get('Contents', [])]
+        except ClientError as e:
+            logger.error(f"Error listing objects in S3: {e}")
+            raise ConnectionError(f"Failed to list objects in bucket {self.bucket_name}: {e}")
+
+    def get_object(self, key: str) -> bytes:
+        """Retrieve the contents of an object from S3."""
+        try:
+            response = self.client.get_object(Bucket=self.bucket_name, Key=key)
+            return response['Body'].read()
+        except ClientError as e:
+            logger.error(f"Error getting object {key} from S3: {e}")
+            raise ConnectionError(f"Failed to get object {key}: {e}")
