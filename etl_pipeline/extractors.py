@@ -1,53 +1,54 @@
-import json
 import csv
-from io import StringIO
-from typing import List, Dict, Any
+from typing import Iterator, Dict, Any
 from etl_pipeline.utils.logger import get_logger
-from etl_pipeline.exceptions import ExtractionError
+from etl_pipeline.connections.database import DatabaseConnection
 from etl_pipeline.connections.s3 import S3Connection
+from etl_pipeline.exceptions import ExtractionError
 
 logger = get_logger(__name__)
 
 class BaseExtractor:
     """Base class for all data extractors."""
-    def extract(self) -> List[Dict[str, Any]]:
-        raise NotImplementedError("Subclasses must implement the extract method")
+    def extract(self) -> Iterator[Dict[str, Any]]:
+        raise NotImplementedError("Extract method must be implemented by subclasses.")
 
-class S3Extractor(BaseExtractor):
-    """Extracts structured data from files stored in an S3 bucket."""
-    def __init__(self, s3_connection: S3Connection, prefix: str = "", file_type: str = "json"):
-        self.s3 = s3_connection
-        self.prefix = prefix
-        self.file_type = file_type.lower()
-        
-    def extract(self) -> List[Dict[str, Any]]:
-        logger.info(f"Starting extraction from S3 prefix: {self.prefix}")
+class DatabaseExtractor(BaseExtractor):
+    """Extracts records from a SQL database."""
+    def __init__(self, db_connection: DatabaseConnection, query: str):
+        self.db = db_connection
+        self.query = query
+
+    def extract(self) -> Iterator[Dict[str, Any]]:
+        logger.info("Executing database extraction query.")
         try:
-            keys = self.s3.list_objects(prefix=self.prefix)
-            data = []
-            
-            for key in keys:
-                if not key.endswith(f".{self.file_type}"):
-                    continue
-                    
-                logger.debug(f"Extracting data from S3 object: {key}")
-                raw_data = self.s3.get_object(key)
-                parsed = self._parse_data(raw_data.decode('utf-8'))
-                data.extend(parsed)
-                
-            logger.info(f"Successfully extracted {len(data)} records from S3.")
-            return data
+            results = self.db.execute_query(self.query)
+            for row in results:
+                yield dict(row)
         except Exception as e:
-            logger.error(f"Extraction failed: {str(e)}")
-            raise ExtractionError(f"Failed to extract data from S3: {e}")
+            logger.error(f"Database extraction failed: {e}")
+            raise ExtractionError(f"Database extraction failed: {e}")
 
-    def _parse_data(self, content: str) -> List[Dict[str, Any]]:
-        """Parses raw string content based on the configured file type."""
-        if self.file_type == "json":
-            # Assuming JSON Lines format for batch processing
-            return [json.loads(line) for line in content.splitlines() if line.strip()]
-        elif self.file_type == "csv":
-            reader = csv.DictReader(StringIO(content))
-            return list(reader)
-        else:
-            raise ExtractionError(f"Unsupported file type: {self.file_type}. Supported types are 'json' and 'csv'.")
+class S3CSVExtractor(BaseExtractor):
+    """Extracts records from a CSV file hosted in AWS S3."""
+    def __init__(self, s3_connection: S3Connection, file_key: str, delimiter: str = ','):
+        self.s3_connection = s3_connection
+        self.file_key = file_key
+        self.delimiter = delimiter
+
+    def extract(self) -> Iterator[Dict[str, Any]]:
+        logger.info(f"Starting CSV extraction from S3: {self.file_key}")
+        try:
+            stream = self.s3_connection.get_object_stream(self.file_key)
+            # Decode byte stream to string line-by-line to avoid loading entire file in memory
+            lines = (line.decode('utf-8') for line in stream.iter_lines())
+            reader = csv.DictReader(lines, delimiter=self.delimiter)
+            
+            for row_count, row in enumerate(reader, start=1):
+                yield row
+                if row_count % 5000 == 0:
+                    logger.debug(f"Extracted {row_count} rows from S3 file {self.file_key}.")
+                    
+            logger.info(f"Completed extraction of {self.file_key}")
+        except Exception as e:
+            logger.error(f"S3 extraction failed for {self.file_key}: {e}")
+            raise ExtractionError(f"S3 CSV extraction failed: {e}")
