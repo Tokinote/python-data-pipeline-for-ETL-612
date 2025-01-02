@@ -1,54 +1,56 @@
-import csv
-from typing import Iterator, Dict, Any
-from etl_pipeline.utils.logger import get_logger
-from etl_pipeline.connections.database import DatabaseConnection
-from etl_pipeline.connections.s3 import S3Connection
-from etl_pipeline.exceptions import ExtractionError
+from abc import ABC, abstractmethod
+from typing import Any, Dict, List, Optional
+from .utils.logger import get_logger
 
 logger = get_logger(__name__)
 
-class BaseExtractor:
-    """Base class for all data extractors."""
-    def extract(self) -> Iterator[Dict[str, Any]]:
-        raise NotImplementedError("Extract method must be implemented by subclasses.")
+class BaseExtractor(ABC):
+    """Abstract base class for all data extractors."""
+    def __init__(self, config: Dict[str, Any]):
+        self.config = config
+
+    @abstractmethod
+    def extract(self) -> List[Dict[str, Any]]:
+        """Extract data from the source and return a list of records."""
+        pass
 
 class DatabaseExtractor(BaseExtractor):
-    """Extracts records from a SQL database."""
-    def __init__(self, db_connection: DatabaseConnection, query: str):
-        self.db = db_connection
-        self.query = query
+    """Extracts data from a SQL database."""
+    def __init__(self, config: Dict[str, Any], connection):
+        super().__init__(config)
+        self.connection = connection
 
-    def extract(self) -> Iterator[Dict[str, Any]]:
-        logger.info("Executing database extraction query.")
-        try:
-            results = self.db.execute_query(self.query)
-            for row in results:
-                yield dict(row)
-        except Exception as e:
-            logger.error(f"Database extraction failed: {e}")
-            raise ExtractionError(f"Database extraction failed: {e}")
+    def extract(self) -> List[Dict[str, Any]]:
+        query = self.config.get("query")
+        if not query:
+            raise ValueError("DatabaseExtractor requires a 'query' in config.")
+        logger.info(f"Extracting data from database using query: {query}")
+        return self.connection.execute(query)
 
-class S3CSVExtractor(BaseExtractor):
-    """Extracts records from a CSV file hosted in AWS S3."""
-    def __init__(self, s3_connection: S3Connection, file_key: str, delimiter: str = ','):
-        self.s3_connection = s3_connection
-        self.file_key = file_key
-        self.delimiter = delimiter
+class APIExtractor(BaseExtractor):
+    """Extracts data from a REST API."""
+    def __init__(self, config: Dict[str, Any], api_client):
+        super().__init__(config)
+        self.api_client = api_client
 
-    def extract(self) -> Iterator[Dict[str, Any]]:
-        logger.info(f"Starting CSV extraction from S3: {self.file_key}")
-        try:
-            stream = self.s3_connection.get_object_stream(self.file_key)
-            # Decode byte stream to string line-by-line to avoid loading entire file in memory
-            lines = (line.decode('utf-8') for line in stream.iter_lines())
-            reader = csv.DictReader(lines, delimiter=self.delimiter)
-            
-            for row_count, row in enumerate(reader, start=1):
-                yield row
-                if row_count % 5000 == 0:
-                    logger.debug(f"Extracted {row_count} rows from S3 file {self.file_key}.")
-                    
-            logger.info(f"Completed extraction of {self.file_key}")
-        except Exception as e:
-            logger.error(f"S3 extraction failed for {self.file_key}: {e}")
-            raise ExtractionError(f"S3 CSV extraction failed: {e}")
+    def extract(self) -> List[Dict[str, Any]]:
+        endpoint = self.config.get("endpoint")
+        params = self.config.get("params", {})
+        if not endpoint:
+            raise ValueError("APIExtractor requires an 'endpoint' in config.")
+        logger.info(f"Extracting data from API endpoint: {endpoint}")
+        return self.api_client.get(endpoint, params=params)
+
+class S3Extractor(BaseExtractor):
+    """Extracts data from an S3 bucket."""
+    def __init__(self, config: Dict[str, Any], s3_client):
+        super().__init__(config)
+        self.s3_client = s3_client
+
+    def extract(self) -> List[Dict[str, Any]]:
+        bucket = self.config.get("bucket")
+        prefix = self.config.get("prefix")
+        if not bucket or not prefix:
+            raise ValueError("S3Extractor requires 'bucket' and 'prefix' in config.")
+        logger.info(f"Extracting data from S3 bucket: {bucket}/{prefix}")
+        return self.s3_client.fetch_objects(bucket, prefix)
