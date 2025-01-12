@@ -1,56 +1,54 @@
-from abc import ABC, abstractmethod
+import abc
+import logging
 from typing import Any, Dict, List, Optional
-from .utils.logger import get_logger
 
-logger = get_logger(__name__)
+from etl_pipeline.connections.database import DatabaseConnection
+from etl_pipeline.connections.api import APIClient
+from etl_pipeline.exceptions import ExtractionError
 
-class BaseExtractor(ABC):
+logger = logging.getLogger(__name__)
+
+
+class BaseExtractor(abc.ABC):
     """Abstract base class for all data extractors."""
-    def __init__(self, config: Dict[str, Any]):
-        self.config = config
 
-    @abstractmethod
-    def extract(self) -> List[Dict[str, Any]]:
-        """Extract data from the source and return a list of records."""
+    @abc.abstractmethod
+    def extract(self, *args, **kwargs) -> List[Dict[str, Any]]:
+        """Extract data from the source system."""
         pass
 
+
 class DatabaseExtractor(BaseExtractor):
-    """Extracts data from a SQL database."""
-    def __init__(self, config: Dict[str, Any], connection):
-        super().__init__(config)
+    """Extracts records from a database source."""
+
+    def __init__(self, connection: DatabaseConnection):
         self.connection = connection
 
-    def extract(self) -> List[Dict[str, Any]]:
-        query = self.config.get("query")
-        if not query:
-            raise ValueError("DatabaseExtractor requires a 'query' in config.")
+    def extract(self, query: str, params: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
         logger.info(f"Extracting data from database using query: {query}")
-        return self.connection.execute(query)
+        try:
+            results = self.connection.execute(query, params)
+            logger.debug(f"Extracted {len(results)} records from database.")
+            return results
+        except Exception as e:
+            logger.error(f"Database extraction failed: {e}")
+            raise ExtractionError(f"Failed to extract from DB: {e}") from e
+
 
 class APIExtractor(BaseExtractor):
-    """Extracts data from a REST API."""
-    def __init__(self, config: Dict[str, Any], api_client):
-        super().__init__(config)
-        self.api_client = api_client
+    """Extracts records from an API endpoint."""
 
-    def extract(self) -> List[Dict[str, Any]]:
-        endpoint = self.config.get("endpoint")
-        params = self.config.get("params", {})
-        if not endpoint:
-            raise ValueError("APIExtractor requires an 'endpoint' in config.")
+    def __init__(self, client: APIClient):
+        self.client = client
+
+    def extract(self, endpoint: str, params: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
         logger.info(f"Extracting data from API endpoint: {endpoint}")
-        return self.api_client.get(endpoint, params=params)
-
-class S3Extractor(BaseExtractor):
-    """Extracts data from an S3 bucket."""
-    def __init__(self, config: Dict[str, Any], s3_client):
-        super().__init__(config)
-        self.s3_client = s3_client
-
-    def extract(self) -> List[Dict[str, Any]]:
-        bucket = self.config.get("bucket")
-        prefix = self.config.get("prefix")
-        if not bucket or not prefix:
-            raise ValueError("S3Extractor requires 'bucket' and 'prefix' in config.")
-        logger.info(f"Extracting data from S3 bucket: {bucket}/{prefix}")
-        return self.s3_client.fetch_objects(bucket, prefix)
+        try:
+            response = self.client.get(endpoint, params=params)
+            # Assuming the API returns a paginated list or a direct list under 'data' key
+            results = response.get("data", [])
+            logger.debug(f"Extracted {len(results)} records from API.")
+            return results
+        except Exception as e:
+            logger.error(f"API extraction failed: {e}")
+            raise ExtractionError(f"Failed to extract from API: {e}") from e

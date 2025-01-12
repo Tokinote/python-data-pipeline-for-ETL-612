@@ -1,75 +1,58 @@
 import abc
-import csv
-from typing import Any, Dict, Iterable, List, Optional
+import logging
+from typing import Any, Dict, List
 
-from etl_pipeline.utils.logger import get_logger
 from etl_pipeline.connections.database import DatabaseConnection
+from etl_pipeline.connections.s3 import S3Client
+from etl_pipeline.exceptions import LoadError
 
-logger = get_logger(__name__)
+logger = logging.getLogger(__name__)
 
 
 class BaseLoader(abc.ABC):
     """Abstract base class for all data loaders."""
-    
+
     @abc.abstractmethod
-    def load(self, data: Iterable[Dict[str, Any]]) -> None:
-        """Load records into the target destination."""
+    def load(self, data: List[Dict[str, Any]], target: str) -> None:
+        """Load data into the target system."""
         pass
 
 
-class CSVLoader(BaseLoader):
-    """Loads data into a CSV file."""
-    
-    def __init__(self, file_path: str, fieldnames: List[str], delimiter: str = ','):
-        self.file_path = file_path
-        self.fieldnames = fieldnames
-        self.delimiter = delimiter
-
-    def load(self, data: Iterable[Dict[str, Any]]) -> None:
-        logger.info(f"Starting load process to CSV: {self.file_path}")
-        try:
-            with open(self.file_path, mode='w', encoding='utf-8', newline='') as f:
-                writer = csv.DictWriter(f, fieldnames=self.fieldnames, delimiter=self.delimiter)
-                writer.writeheader()
-                
-                count = 0
-                for row in data:
-                    writer.writerow(row)
-                    count += 1
-                    
-            logger.info(f"Successfully loaded {count} records to CSV.")
-        except Exception as e:
-            logger.error(f"Failed to load data to CSV '{self.file_path}': {e}")
-            raise
-
-
 class DatabaseLoader(BaseLoader):
-    """Loads data into a database table using bulk insert."""
-    
-    def __init__(self, table_name: str, connection: DatabaseConnection, batch_size: int = 1000):
-        self.table_name = table_name
-        self.connection = connection
-        self.batch_size = batch_size
+    """Loads records into a database table."""
 
-    def load(self, data: Iterable[Dict[str, Any]]) -> None:
-        logger.info(f"Starting load process to database table: {self.table_name}")
-        
-        batch = []
-        total_loaded = 0
-        
+    def __init__(self, connection: DatabaseConnection):
+        self.connection = connection
+
+    def load(self, data: List[Dict[str, Any]], target: str) -> None:
+        if not data:
+            logger.warning("No data provided to load into database.")
+            return
+            
+        logger.info(f"Loading {len(data)} records into table '{target}'")
         try:
-            for record in data:
-                batch.append(record)
-                if len(batch) >= self.batch_size:
-                    self.connection.bulk_insert(self.table_name, batch)
-                    total_loaded += len(batch)
-                    batch.clear()
-                    
-            if batch:
-                self.connection.bulk_insert(self.table_name, batch)
-                total_loaded += len(batch)
-                
-            logger.info(f"Successfully loaded {total_loaded} records to table '{self.table_name}'.")
+            self.connection.insert_many(target, data)
+            logger.debug(f"Successfully loaded {len(data)} records into '{target}'.")
         except Exception as e:
-            logger.error(f"Failed to load data to database table '{self.table_name}': {e}")
-            raise
+            logger.error(f"Database load failed: {e}")
+            raise LoadError(f"Failed to load into DB table {target}: {e}") from e
+
+
+class S3Loader(BaseLoader):
+    """Loads records into an Amazon S3 bucket."""
+
+    def __init__(self, s3_client: S3Client):
+        self.s3_client = s3_client
+
+    def load(self, data: List[Dict[str, Any]], target: str) -> None:
+        if not data:
+            logger.warning("No data provided to upload to S3.")
+            return
+            
+        logger.info(f"Uploading {len(data)} records to S3 path '{target}'")
+        try:
+            self.s3_client.upload_json(data, target)
+            logger.debug(f"Successfully uploaded {len(data)} records to S3.")
+        except Exception as e:
+            logger.error(f"S3 load failed: {e}")
+            raise LoadError(f"Failed to upload to S3 path {target}: {e}") from e
