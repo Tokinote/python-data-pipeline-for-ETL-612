@@ -1,50 +1,60 @@
+import os
+import logging
+from pathlib import Path
 import boto3
-from typing import Optional, Any, List
 from botocore.exceptions import ClientError
-from etl_pipeline.utils.logger import get_logger
-from etl_pipeline.exceptions import ConnectionError
 
-logger = get_logger(__name__)
+from etl_pipeline.exceptions import S3OperationError
 
-class S3Connection:
-    """Handles connection and operations with AWS S3."""
+logger = logging.getLogger(__name__)
+
+class S3Connector:
+    """Handles connections and operations with AWS S3."""
     
-    def __init__(
-        self, 
-        bucket_name: str, 
-        region_name: str = 'us-east-1', 
-        aws_access_key_id: Optional[str] = None, 
-        aws_secret_access_key: Optional[str] = None
-    ):
+    def __init__(self, bucket_name: str, region_name: str = "us-east-1", profile_name: str = None):
         self.bucket_name = bucket_name
         self.region_name = region_name
+        
         try:
-            self.client = boto3.client(
-                's3',
-                region_name=region_name,
-                aws_access_key_id=aws_access_key_id,
-                aws_secret_access_key=aws_secret_access_key
-            )
-            logger.info(f"Initialized S3 connection to bucket: {bucket_name}")
+            session = boto3.Session(profile_name=profile_name, region_name=region_name)
+            self.client = session.client('s3')
+            logger.info(f"Initialized S3 connector for bucket: {bucket_name}")
         except Exception as e:
-            logger.error(f"Failed to initialize S3 connection: {e}")
-            raise ConnectionError(f"S3 init failed: {e}")
+            logger.error(f"Failed to initialize S3 client: {e}")
+            raise S3OperationError(f"Initialization failed: {e}")
 
-    def get_object_stream(self, key: str) -> Any:
-        """Retrieve a streaming body for an object in S3."""
+    def download_file(self, object_key: str, destination_path: str) -> bool:
+        """
+        Downloads a file from S3 to the local filesystem.
+        """
         try:
-            logger.info(f"Fetching object {key} from {self.bucket_name}")
-            response = self.client.get_object(Bucket=self.bucket_name, Key=key)
-            return response['Body']
-        except ClientError as e:
-            logger.error(f"Error fetching object {key}: {e}")
-            raise ConnectionError(f"S3 get_object failed: {e}")
+            dest_path = Path(destination_path)
+            # FIX: Ensure parent directories exist before downloading to prevent FileNotFoundError
+            dest_path.parent.mkdir(parents=True, exist_ok=True)
 
-    def list_objects(self, prefix: str = '') -> List[str]:
-        """List objects in the bucket with a given prefix."""
-        try:
-            response = self.client.list_objects_v2(Bucket=self.bucket_name, Prefix=prefix)
-            return [obj['Key'] for obj in response.get('Contents', [])]
+            logger.debug(f"Downloading {object_key} to {destination_path}")
+            self.client.download_file(self.bucket_name, object_key, str(destination_path))
+            logger.info(f"Successfully downloaded {object_key}")
+            return True
         except ClientError as e:
-            logger.error(f"Error listing objects with prefix '{prefix}': {e}")
-            raise ConnectionError(f"S3 list_objects failed: {e}")
+            logger.error(f"S3 ClientError downloading {object_key}: {e}")
+            raise S3OperationError(f"Failed to download {object_key}: {e}")
+        except Exception as e:
+            logger.error(f"Unexpected error downloading {object_key}: {e}")
+            raise S3OperationError(f"Unexpected error: {e}")
+
+    def upload_file(self, file_path: str, object_key: str) -> bool:
+        """
+        Uploads a local file to S3.
+        """
+        if not os.path.exists(file_path):
+            raise S3OperationError(f"File not found: {file_path}")
+            
+        try:
+            logger.debug(f"Uploading {file_path} to {object_key}")
+            self.client.upload_file(file_path, self.bucket_name, object_key)
+            logger.info(f"Successfully uploaded {object_key}")
+            return True
+        except ClientError as e:
+            logger.error(f"S3 ClientError uploading {file_path}: {e}")
+            raise S3OperationError(f"Failed to upload {file_path}: {e}")
