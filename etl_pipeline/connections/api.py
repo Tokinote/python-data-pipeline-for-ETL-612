@@ -1,54 +1,49 @@
 import requests
-from requests.adapters import HTTPAdapter
-from urllib3.util.retry import Retry
+import logging
+import time
 from typing import Dict, Any, Optional
+from etl_pipeline.exceptions import ConnectionError, RateLimitExceededError, APITimeoutError
 
-from ..utils.logger import get_logger
-from ..exceptions import ETLConnectionError
+logger = logging.getLogger(__name__)
 
-logger = get_logger(__name__)
+class APIClient:
+    """Client for connecting to external REST APIs."""
 
-class APIConnection:
-    """
-    Handles HTTP connections and requests to external REST APIs.
-    Includes built-in retry logic and session management.
-    """
-
-    def __init__(self, base_url: str, auth_token: Optional[str] = None, retries: int = 3):
+    def __init__(self, base_url: str, headers: Optional[Dict[str, str]] = None, timeout: int = 30):
         self.base_url = base_url.rstrip('/')
-        self.auth_token = auth_token
-        self.session = self._build_session(retries)
+        self.headers = headers or {}
+        self.timeout = timeout
+        self.session = requests.Session()
+        self.session.headers.update(self.headers)
 
-    def _build_session(self, retries: int) -> requests.Session:
-        session = requests.Session()
-        if self.auth_token:
-            session.headers.update({"Authorization": f"Bearer {self.auth_token}"})
-        
-        session.headers.update({"Content-Type": "application/json"})
-        
-        retry_strategy = Retry(
-            total=retries,
-            backoff_factor=1,
-            status_forcelist=[429, 500, 502, 503, 504],
-        )
-        adapter = HTTPAdapter(max_retries=retry_strategy)
-        session.mount("http://", adapter)
-        session.mount("https://", adapter)
-        
-        return session
-
-    def get(self, endpoint: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    def get(self, endpoint: str, params: Optional[Dict[str, Any]] = None, retries: int = 3) -> Dict[str, Any]:
+        """Perform a GET request with retry logic for rate limits and timeouts."""
         url = f"{self.base_url}/{endpoint.lstrip('/')}"
-        logger.info(f"Sending GET request to {url}")
-        try:
-            response = self.session.get(url, params=params, timeout=30)
-            response.raise_for_status()
-            return response.json()
-        except requests.exceptions.RequestException as e:
-            logger.error(f"API GET request failed: {e}")
-            raise ETLConnectionError(f"Failed to fetch data from {url}: {e}")
+        attempt = 0
 
-    def close(self) -> None:
-        """Closes the underlying requests session."""
+        while attempt < retries:
+            try:
+                response = self.session.get(url, params=params, timeout=self.timeout)
+
+                if response.status_code == 429:
+                    retry_after = int(response.headers.get("Retry-After", 2))
+                    logger.warning(f"Rate limit exceeded for {url}. Retrying in {retry_after} seconds...")
+                    time.sleep(retry_after)
+                    attempt += 1
+                    continue
+                    
+                response.raise_for_status()
+                return response.json()
+                
+            except requests.exceptions.Timeout as e:
+                logger.error(f"Timeout connecting to {url}: {e}")
+                raise APITimeoutError(f"Request to {url} timed out after {self.timeout}s.") from e
+            except requests.exceptions.RequestException as e:
+                logger.error(f"Error connecting to {url}: {e}")
+                raise ConnectionError(f"API request failed: {e}") from e
+
+        raise RateLimitExceededError(f"Max retries ({retries}) exceeded for {url} due to rate limiting.")
+        
+    def close(self):
+        """Close the underlying requests session."""
         self.session.close()
-        logger.debug("API connection closed.")
