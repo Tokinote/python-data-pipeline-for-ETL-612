@@ -1,46 +1,65 @@
-from abc import ABC, abstractmethod
+import abc
 from typing import Any, Dict, List
-from .utils.logger import get_logger
+from etl_pipeline.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
-class BaseTransformer(ABC):
+class BaseTransformer(abc.ABC):
     """Abstract base class for all data transformers."""
     
-    @abstractmethod
+    def __init__(self, config: Dict[str, Any] = None):
+        self.config = config or {}
+        self.logger = get_logger(self.__class__.__name__)
+
+    @abc.abstractmethod
     def transform(self, data: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-        """Transform the input data and return the processed records."""
+        """Transform the extracted data."""
         pass
 
-class CleanseTransformer(BaseTransformer):
-    """Transformer that removes null values and strips strings."""
+class SchemaTransformer(BaseTransformer):
+    """Transforms data to match a specific target schema."""
+    
     def transform(self, data: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-        logger.info(f"Cleansing {len(data)} records...")
-        cleaned_data = []
+        schema_mapping = self.config.get("schema_mapping", {})
+        if not schema_mapping:
+            self.logger.warning("No schema mapping provided, passing data unchanged.")
+            return data
+        
+        self.logger.info("Applying schema mapping transformations.")
+        transformed = []
         for record in data:
-            cleaned_record = {}
-            for k, v in record.items():
-                if v is not None:
-                    cleaned_record[k] = v.strip() if isinstance(v, str) else v
-            if cleaned_record:
-                cleaned_data.append(cleaned_record)
-        return cleaned_data
+            new_record = {}
+            for source_key, target_key in schema_mapping.items():
+                if source_key in record:
+                    new_record[target_key] = record[source_key]
+            
+            if self.config.get("keep_unmapped", False):
+                for k, v in record.items():
+                    if k not in schema_mapping:
+                        new_record[k] = v
+                        
+            transformed.append(new_record)
+        return transformed
 
-class TypeCastTransformer(BaseTransformer):
-    """Transformer that casts fields to specific types based on a provided schema."""
-    def __init__(self, schema: Dict[str, type]):
-        self.schema = schema
-
+class DataCleansingTransformer(BaseTransformer):
+    """Cleanses data by removing nulls or standardizing formats."""
+    
     def transform(self, data: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-        logger.info("Applying type casting based on schema...")
-        casted_data = []
+        self.logger.info("Applying data cleansing operations.")
+        cleaned = []
+        mandatory_fields = self.config.get("mandatory_fields", [])
+        
         for record in data:
-            casted_record = dict(record)
-            for field, field_type in self.schema.items():
-                if field in casted_record and casted_record[field] is not None:
-                    try:
-                        casted_record[field] = field_type(casted_record[field])
-                    except (ValueError, TypeError) as e:
-                        logger.warning(f"Failed to cast {field} to {field_type}: {e}")
-            casted_data.append(casted_record)
-        return casted_data
+            if any(record.get(f) is None for f in mandatory_fields):
+                self.logger.debug(f"Dropping record missing mandatory fields: {record}")
+                continue
+                
+            # Example basic string trimming applied globally
+            if self.config.get("trim_strings", True):
+                for k, v in record.items():
+                    if isinstance(v, str):
+                        record[k] = v.strip()
+                        
+            cleaned.append(record)
+            
+        return cleaned
