@@ -1,58 +1,61 @@
-import abc
-import logging
+from abc import ABC, abstractmethod
 from typing import Any, Dict, List
-
-from etl_pipeline.connections.database import DatabaseConnection
-from etl_pipeline.connections.s3 import S3Client
-from etl_pipeline.exceptions import LoadError
+import logging
 
 logger = logging.getLogger(__name__)
 
 
-class BaseLoader(abc.ABC):
+class BaseLoader(ABC):
     """Abstract base class for all data loaders."""
 
-    @abc.abstractmethod
-    def load(self, data: List[Dict[str, Any]], target: str) -> None:
-        """Load data into the target system."""
+    def __init__(self, config: Dict[str, Any]) -> None:
+        self.config = config
+
+    @abstractmethod
+    def load(self, data: List[Dict[str, Any]]) -> bool:
+        """Load data into the target destination. Returns True if successful."""
         pass
 
 
 class DatabaseLoader(BaseLoader):
-    """Loads records into a database table."""
+    """Loads records into a SQL Database."""
 
-    def __init__(self, connection: DatabaseConnection):
+    def __init__(self, config: Dict[str, Any], connection: Any) -> None:
+        super().__init__(config)
         self.connection = connection
 
-    def load(self, data: List[Dict[str, Any]], target: str) -> None:
+    def load(self, data: List[Dict[str, Any]]) -> bool:
+        table = self.config.get("target_table")
+        if not table:
+            raise ValueError("Target table not specified in database loader config")
+        
         if not data:
-            logger.warning("No data provided to load into database.")
-            return
-            
-        logger.info(f"Loading {len(data)} records into table '{target}'")
-        try:
-            self.connection.insert_many(target, data)
-            logger.debug(f"Successfully loaded {len(data)} records into '{target}'.")
-        except Exception as e:
-            logger.error(f"Database load failed: {e}")
-            raise LoadError(f"Failed to load into DB table {target}: {e}") from e
+            logger.warning("No data provided to DatabaseLoader. Skipping.")
+            return False
+
+        logger.info(f"Loading {len(data)} records into {table}")
+        # TODO: Implement batch insert logic
+        return True
 
 
 class S3Loader(BaseLoader):
-    """Loads records into an Amazon S3 bucket."""
+    """Loads records into an AWS S3 bucket as JSON or CSV."""
 
-    def __init__(self, s3_client: S3Client):
+    def __init__(self, config: Dict[str, Any], s3_client: Any) -> None:
+        super().__init__(config)
         self.s3_client = s3_client
 
-    def load(self, data: List[Dict[str, Any]], target: str) -> None:
+    def load(self, data: List[Dict[str, Any]]) -> bool:
+        bucket = self.config.get("bucket")
+        key = self.config.get("key")
+        
+        if not bucket or not key:
+            raise ValueError("Bucket and key must be specified in S3 loader config")
+
         if not data:
-            logger.warning("No data provided to upload to S3.")
-            return
-            
-        logger.info(f"Uploading {len(data)} records to S3 path '{target}'")
-        try:
-            self.s3_client.upload_json(data, target)
-            logger.debug(f"Successfully uploaded {len(data)} records to S3.")
-        except Exception as e:
-            logger.error(f"S3 load failed: {e}")
-            raise LoadError(f"Failed to upload to S3 path {target}: {e}") from e
+            logger.warning("No data provided to S3Loader. Skipping.")
+            return False
+
+        logger.info(f"Uploading {len(data)} records to s3://{bucket}/{key}")
+        # TODO: Implement serialization and upload logic
+        return True

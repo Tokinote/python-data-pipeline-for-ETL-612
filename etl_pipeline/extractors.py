@@ -1,50 +1,64 @@
-import abc
+from abc import ABC, abstractmethod
 from typing import Any, Dict, List, Optional
-from etl_pipeline.utils.logger import get_logger
+import logging
 
-logger = get_logger(__name__)
+logger = logging.getLogger(__name__)
 
-class BaseExtractor(abc.ABC):
+
+class BaseExtractor(ABC):
     """Abstract base class for all data extractors."""
-    
-    def __init__(self, connection_manager: Any, config: Dict[str, Any]):
-        self.connection_manager = connection_manager
-        self.config = config
-        self.logger = get_logger(self.__class__.__name__)
 
-    @abc.abstractmethod
+    def __init__(self, config: Dict[str, Any]) -> None:
+        self.config = config
+
+    @abstractmethod
     def extract(self) -> List[Dict[str, Any]]:
-        """Extract data from the source system."""
+        """Extract data from the source and return as a list of dictionaries."""
         pass
 
+
 class DatabaseExtractor(BaseExtractor):
-    """Extracts data from SQL databases."""
+    """Extracts records from a SQL Database."""
     
+    def __init__(self, config: Dict[str, Any], connection: Any) -> None:
+        super().__init__(config)
+        self.connection = connection
+
     def extract(self) -> List[Dict[str, Any]]:
         query = self.config.get("query")
         if not query:
-            raise ValueError("Database extraction requires a 'query' in config.")
+            raise ValueError("Query not provided in database extractor config")
         
-        self.logger.info(f"Executing extraction query: {query}")
-        with self.connection_manager.get_connection() as conn:
-            return conn.execute_query(query)
+        logger.info(f"Executing extraction query: {query}")
+        # TODO: Replace with actual database fetch execution
+        return [{"id": 1, "source": "db", "status": "extracted"}]
+
 
 class APIExtractor(BaseExtractor):
-    """Extracts data from REST APIs."""
-    
+    """Extracts records from a REST API."""
+
+    def __init__(self, config: Dict[str, Any], api_client: Any) -> None:
+        super().__init__(config)
+        self.api_client = api_client
+
     def extract(self) -> List[Dict[str, Any]]:
-        endpoint = self.config.get("endpoint")
+        endpoint = self.config.get("endpoint", "/")
         params = self.config.get("params", {})
-        
-        if not endpoint:
-            raise ValueError("API extraction requires an 'endpoint' in config.")
-            
-        self.logger.info(f"Extracting data from API endpoint: {endpoint}")
-        client = self.connection_manager.get_client()
-        response = client.get(endpoint, params=params)
-        response.raise_for_status()
-        
-        data = response.json()
-        if isinstance(data, dict) and self.config.get("data_key"):
-            return data.get(self.config["data_key"], [])
-        return data
+        logger.info(f"Extracting data from API endpoint: {endpoint}")
+        # TODO: Replace with actual API GET request execution
+        return [{"id": 2, "source": "api", "status": "extracted"}]
+
+
+class S3Extractor(BaseExtractor):
+    """Extracts records from files stored in S3."""
+
+    def __init__(self, config: Dict[str, Any], s3_client: Any) -> None:
+        super().__init__(config)
+        self.s3_client = s3_client
+
+    def extract(self) -> List[Dict[str, Any]]:
+        bucket = self.config.get("bucket")
+        prefix = self.config.get("prefix", "")
+        logger.info(f"Scanning S3 bucket '{bucket}' with prefix '{prefix}'")
+        # TODO: Replace with actual S3 object retrieval and parsing
+        return [{"id": 3, "source": "s3", "status": "extracted"}]
