@@ -1,64 +1,70 @@
+import logging
 from abc import ABC, abstractmethod
 from typing import Any, Dict, List, Optional
-import logging
+
+from etl_pipeline.connections.database import DatabaseConnection
+from etl_pipeline.connections.api import ApiConnection
+from etl_pipeline.connections.s3 import S3Connection
+from etl_pipeline.exceptions import ExtractionError
 
 logger = logging.getLogger(__name__)
 
 
 class BaseExtractor(ABC):
     """Abstract base class for all data extractors."""
-
-    def __init__(self, config: Dict[str, Any]) -> None:
-        self.config = config
-
+    
     @abstractmethod
-    def extract(self) -> List[Dict[str, Any]]:
-        """Extract data from the source and return as a list of dictionaries."""
+    def extract(self, *args, **kwargs) -> List[Dict[str, Any]]:
+        """Extract data and return as a list of dictionaries."""
         pass
 
 
 class DatabaseExtractor(BaseExtractor):
-    """Extracts records from a SQL Database."""
+    """Extracts data from a SQL database."""
     
-    def __init__(self, config: Dict[str, Any], connection: Any) -> None:
-        super().__init__(config)
+    def __init__(self, connection: DatabaseConnection):
         self.connection = connection
 
-    def extract(self) -> List[Dict[str, Any]]:
-        query = self.config.get("query")
-        if not query:
-            raise ValueError("Query not provided in database extractor config")
-        
-        logger.info(f"Executing extraction query: {query}")
-        # TODO: Replace with actual database fetch execution
-        return [{"id": 1, "source": "db", "status": "extracted"}]
+    def extract(self, query: str) -> List[Dict[str, Any]]:
+        logger.info(f"Extracting data using query: {query}")
+        try:
+            return self.connection.execute_query(query)
+        except Exception as e:
+            logger.error(f"Failed to extract from database: {e}")
+            raise ExtractionError(f"Database extraction failed: {e}")
 
 
-class APIExtractor(BaseExtractor):
-    """Extracts records from a REST API."""
+class ApiExtractor(BaseExtractor):
+    """Extracts data from a REST API."""
+    
+    def __init__(self, connection: ApiConnection):
+        self.connection = connection
 
-    def __init__(self, config: Dict[str, Any], api_client: Any) -> None:
-        super().__init__(config)
-        self.api_client = api_client
-
-    def extract(self) -> List[Dict[str, Any]]:
-        endpoint = self.config.get("endpoint", "/")
-        params = self.config.get("params", {})
+    def extract(self, endpoint: str, params: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
         logger.info(f"Extracting data from API endpoint: {endpoint}")
-        # TODO: Replace with actual API GET request execution
-        return [{"id": 2, "source": "api", "status": "extracted"}]
+        try:
+            response = self.connection.get(endpoint, params=params)
+            if isinstance(response, list):
+                return response
+            return response.get("data", [])
+        except Exception as e:
+            logger.error(f"Failed to extract from API: {e}")
+            raise ExtractionError(f"API extraction failed: {e}")
 
 
 class S3Extractor(BaseExtractor):
-    """Extracts records from files stored in S3."""
+    """Extracts data from AWS S3."""
+    
+    def __init__(self, connection: S3Connection):
+        self.connection = connection
 
-    def __init__(self, config: Dict[str, Any], s3_client: Any) -> None:
-        super().__init__(config)
-        self.s3_client = s3_client
-
-    def extract(self) -> List[Dict[str, Any]]:
-        bucket = self.config.get("bucket")
-        prefix = self.config.get("prefix", "")
-        logger.info(f"Scanning S3 bucket '{bucket}' with prefix '{prefix}'")
-        # TODO: Replace with actual S3 object retrieval and parsing
-        return [{"id": 3, "source": "s3", "status": "extracted"}]
+    def extract(self, bucket: str, key: str) -> List[Dict[str, Any]]:
+        logger.info(f"Extracting data from S3 bucket '{bucket}', key '{key}'")
+        try:
+            data = self.connection.read_json(bucket, key)
+            if not isinstance(data, list):
+                return [data]
+            return data
+        except Exception as e:
+            logger.error(f"Failed to extract from S3: {e}")
+            raise ExtractionError(f"S3 extraction failed: {e}")
