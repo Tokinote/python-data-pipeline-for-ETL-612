@@ -1,70 +1,36 @@
 import logging
-from abc import ABC, abstractmethod
-from typing import Any, Dict, List, Optional
-
-from etl_pipeline.connections.database import DatabaseConnection
-from etl_pipeline.connections.api import ApiConnection
-from etl_pipeline.connections.s3 import S3Connection
+from typing import Dict, Any, List, Union
 from etl_pipeline.exceptions import ExtractionError
+from etl_pipeline.connections.api import APIConnection
 
 logger = logging.getLogger(__name__)
 
+class APIExtractor:
+    def __init__(self, api_connection: APIConnection, endpoint: str):
+        self.api_connection = api_connection
+        self.endpoint = endpoint
 
-class BaseExtractor(ABC):
-    """Abstract base class for all data extractors."""
-    
-    @abstractmethod
-    def extract(self, *args, **kwargs) -> List[Dict[str, Any]]:
-        """Extract data and return as a list of dictionaries."""
-        pass
-
-
-class DatabaseExtractor(BaseExtractor):
-    """Extracts data from a SQL database."""
-    
-    def __init__(self, connection: DatabaseConnection):
-        self.connection = connection
-
-    def extract(self, query: str) -> List[Dict[str, Any]]:
-        logger.info(f"Extracting data using query: {query}")
+    def extract(self, params: Dict[str, Any] = None) -> List[Dict[str, Any]]:
+        """Extracts data from the configured API endpoint."""
+        logger.info(f"Starting extraction from {self.endpoint}")
         try:
-            return self.connection.execute_query(query)
+            response = self.api_connection.get(self.endpoint, params=params)
+            return self._parse_response(response)
         except Exception as e:
-            logger.error(f"Failed to extract from database: {e}")
-            raise ExtractionError(f"Database extraction failed: {e}")
+            logger.error(f"Extraction failed for {self.endpoint}: {e}")
+            raise ExtractionError(f"Failed to extract data: {e}")
 
-
-class ApiExtractor(BaseExtractor):
-    """Extracts data from a REST API."""
-    
-    def __init__(self, connection: ApiConnection):
-        self.connection = connection
-
-    def extract(self, endpoint: str, params: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
-        logger.info(f"Extracting data from API endpoint: {endpoint}")
-        try:
-            response = self.connection.get(endpoint, params=params)
-            if isinstance(response, list):
-                return response
-            return response.get("data", [])
-        except Exception as e:
-            logger.error(f"Failed to extract from API: {e}")
-            raise ExtractionError(f"API extraction failed: {e}")
-
-
-class S3Extractor(BaseExtractor):
-    """Extracts data from AWS S3."""
-    
-    def __init__(self, connection: S3Connection):
-        self.connection = connection
-
-    def extract(self, bucket: str, key: str) -> List[Dict[str, Any]]:
-        logger.info(f"Extracting data from S3 bucket '{bucket}', key '{key}'")
-        try:
-            data = self.connection.read_json(bucket, key)
-            if not isinstance(data, list):
-                return [data]
-            return data
-        except Exception as e:
-            logger.error(f"Failed to extract from S3: {e}")
-            raise ExtractionError(f"S3 extraction failed: {e}")
+    def _parse_response(self, response: Union[Dict, List]) -> List[Dict[str, Any]]:
+        """Parses the response to always return a list of records."""
+        if isinstance(response, list):
+            return response
+        elif isinstance(response, dict):
+            # Handle common paginated or wrapped dictionary responses
+            for key in ['data', 'items', 'results']:
+                if key in response and isinstance(response[key], list):
+                    return response[key]
+            
+            logger.warning("Unrecognized dictionary structure in API response. Wrapping in list.")
+            return [response]
+        else:
+            raise ExtractionError(f"Unexpected response type from API: {type(response)}")
