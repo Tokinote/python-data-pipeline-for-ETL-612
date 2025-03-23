@@ -1,36 +1,49 @@
-import logging
-from typing import Dict, Any, List, Union
-from etl_pipeline.exceptions import ExtractionError
-from etl_pipeline.connections.api import APIConnection
+import abc
+import pandas as pd
+from typing import Any, Dict, List, Optional
+from etl_pipeline.utils.logger import get_logger
+from etl_pipeline.connections.database import DatabaseConnection
+from etl_pipeline.connections.s3 import S3Connection
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
-class APIExtractor:
-    def __init__(self, api_connection: APIConnection, endpoint: str):
-        self.api_connection = api_connection
-        self.endpoint = endpoint
+class BaseExtractor(abc.ABC):
+    """Base class for all data extractors."""
+    @abc.abstractmethod
+    def extract(self) -> Any:
+        pass
 
-    def extract(self, params: Dict[str, Any] = None) -> List[Dict[str, Any]]:
-        """Extracts data from the configured API endpoint."""
-        logger.info(f"Starting extraction from {self.endpoint}")
-        try:
-            response = self.api_connection.get(self.endpoint, params=params)
-            return self._parse_response(response)
-        except Exception as e:
-            logger.error(f"Extraction failed for {self.endpoint}: {e}")
-            raise ExtractionError(f"Failed to extract data: {e}")
+class DatabaseExtractor(BaseExtractor):
+    """Extracts data from a relational database using a SQL query."""
+    def __init__(self, connection: DatabaseConnection, query: str):
+        self.connection = connection
+        self.query = query
 
-    def _parse_response(self, response: Union[Dict, List]) -> List[Dict[str, Any]]:
-        """Parses the response to always return a list of records."""
-        if isinstance(response, list):
-            return response
-        elif isinstance(response, dict):
-            # Handle common paginated or wrapped dictionary responses
-            for key in ['data', 'items', 'results']:
-                if key in response and isinstance(response[key], list):
-                    return response[key]
-            
-            logger.warning("Unrecognized dictionary structure in API response. Wrapping in list.")
-            return [response]
+    def extract(self) -> pd.DataFrame:
+        logger.info(f"Extracting data from database using query: {self.query}")
+        return self.connection.execute_query(self.query)
+
+class S3Extractor(BaseExtractor):
+    """Extracts data files (CSV/JSON) from an S3 bucket into a pandas DataFrame."""
+    def __init__(self, connection: S3Connection, bucket_name: str, file_key: str, file_format: str = 'csv'):
+        self.connection = connection
+        self.bucket_name = bucket_name
+        self.file_key = file_key
+        self.file_format = file_format.lower()
+
+    def extract(self) -> pd.DataFrame:
+        logger.info(f"Extracting {self.file_format} file '{self.file_key}' from S3 bucket '{self.bucket_name}'")
+        
+        obj = self.connection.get_object(self.bucket_name, self.file_key)
+        body = obj['Body']
+        
+        if self.file_format == 'csv':
+            df = pd.read_csv(body)
+        elif self.file_format == 'json':
+            df = pd.read_json(body)
         else:
-            raise ExtractionError(f"Unexpected response type from API: {type(response)}")
+            logger.error(f"Unsupported file format: {self.file_format}")
+            raise ValueError(f"Unsupported file format: {self.file_format}")
+            
+        logger.info(f"Successfully extracted {len(df)} records from S3")
+        return df

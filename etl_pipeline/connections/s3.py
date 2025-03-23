@@ -1,47 +1,48 @@
 import boto3
 from botocore.exceptions import ClientError
-import logging
+from typing import Dict, Any, List
+from etl_pipeline.utils.logger import get_logger
+from etl_pipeline.exceptions import ConnectionError
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 class S3Connection:
-    def __init__(self, bucket_name: str, region_name: str = "us-east-1", aws_access_key_id: str = None, aws_secret_access_key: str = None):
-        self.bucket_name = bucket_name
+    """Manages connections and operations with AWS S3."""
+    
+    def __init__(self, aws_access_key_id: str, aws_secret_access_key: str, region_name: str = 'us-east-1'):
+        self.aws_access_key_id = aws_access_key_id
+        self.aws_secret_access_key = aws_secret_access_key
         self.region_name = region_name
-        
-        client_kwargs = {"region_name": region_name}
-        if aws_access_key_id and aws_secret_access_key:
-            client_kwargs["aws_access_key_id"] = aws_access_key_id
-            client_kwargs["aws_secret_access_key"] = aws_secret_access_key
-            
+        self.client = None
+        self.connect()
+
+    def connect(self) -> None:
         try:
-            self.client = boto3.client('s3', **client_kwargs)
-            logger.info(f"Successfully initialized S3 client for bucket {self.bucket_name}")
+            self.client = boto3.client(
+                's3',
+                aws_access_key_id=self.aws_access_key_id,
+                aws_secret_access_key=self.aws_secret_access_key,
+                region_name=self.region_name
+            )
+            logger.info("Successfully established S3 client connection.")
         except Exception as e:
-            logger.error(f"Failed to initialize S3 client: {e}")
+            logger.error(f"Failed to connect to S3: {str(e)}")
+            raise ConnectionError(f"S3 connection failed: {str(e)}")
+
+    def get_object(self, bucket: str, key: str) -> Dict[str, Any]:
+        """Retrieves an object from S3."""
+        try:
+            logger.debug(f"Fetching object {key} from bucket {bucket}")
+            return self.client.get_object(Bucket=bucket, Key=key)
+        except ClientError as e:
+            logger.error(f"Error fetching object from S3: {e}")
             raise
 
-    def download_file(self, object_key: str, download_path: str) -> bool:
+    def list_objects(self, bucket: str, prefix: str = '') -> List[Dict[str, Any]]:
+        """Lists objects in an S3 bucket with a specific prefix."""
         try:
-            self.client.download_file(self.bucket_name, object_key, download_path)
-            logger.info(f"Successfully downloaded {object_key} to {download_path}")
-            return True
+            response = self.client.list_objects_v2(Bucket=bucket, Prefix=prefix)
+            return response.get('Contents', [])
         except ClientError as e:
-            logger.error(f"Failed to download {object_key} from {self.bucket_name}: {e}")
-            return False
-
-    def list_files(self, prefix: str = "") -> list:
-        """List files in the S3 bucket with a specific prefix."""
-        files = []
-        try:
-            paginator = self.client.get_paginator('list_objects_v2')
-            pages = paginator.paginate(Bucket=self.bucket_name, Prefix=prefix)
-            
-            for page in pages:
-                if 'Contents' in page:
-                    for obj in page['Contents']:
-                        files.append(obj['Key'])
-            return files
-        except ClientError as e:
-            logger.error(f"Error listing files in bucket {self.bucket_name}: {e}")
-            return files
+            logger.error(f"Error listing objects in S3: {e}")
+            raise
