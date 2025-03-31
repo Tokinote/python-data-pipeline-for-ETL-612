@@ -1,31 +1,33 @@
-"""
-Custom exceptions for the ETL pipeline.
-"""
-
 class ETLError(Exception):
     """Base exception for all ETL pipeline errors."""
     pass
 
+
 class ConfigurationError(ETLError):
-    """Raised when there is a configuration issue or missing required settings."""
+    """Raised when there is a configuration error."""
     pass
 
-class DatabaseConnectionError(ETLError):
-    """Raised when a database connection cannot be established or drops unexpectedly."""
+
+class ConnectionError(ETLError):
+    """Raised when a connection to a source or destination fails."""
     pass
 
-class ExtractionError(ETLError):
-    """Raised when data extraction from a source fails."""
+
+class ExtractorError(ETLError):
+    """Raised when data extraction fails."""
     pass
 
-class TransformationError(ETLError):
-    """Raised when data transformation rules fail to apply."""
+
+class TransformerError(ETLError):
+    """Raised when data transformation fails."""
     pass
 
-class LoadError(ETLError):
-    """Raised when loading data to the destination fails."""
+
+class LoaderError(ETLError):
+    """Raised when data loading fails."""
     pass
+
 
 class ValidationError(ETLError):
-    """Raised when data validation checks fail."""
+    """Raised when data validation fails."""
     pass
