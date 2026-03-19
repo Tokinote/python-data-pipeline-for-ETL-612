@@ -11,7 +11,7 @@ A medium python data pipeline for ETL project. This project demonstrates Python 
    ```
 3. Activate the virtual environment:
    - Linux/macOS: `source venv/bin/activate`
-   - Windows: `venv\Scripts\activate`
+   - Windows: `uv venv \Scripts\activate`
 4. Install the required dependencies:
    ```bash
    pip install -r requirements.txt
